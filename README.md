@@ -12,6 +12,19 @@ To update configs in a workspace based on local checkout:
 
 `install` is used by Coder during workspace init.
 
+## Agent worktrees
+
+From a repository on the Coder workspace, run:
+
+```sh
+agent-worktree core-1234_test
+```
+
+This uses `git wtn` to branch from `origin/main`, then creates a Rex session named
+`core-1234_test`. All three tabs start in the worktree and use Rex’s default
+titles. The middle tab runs Codex and starts active. The first and third tabs
+are shells. Running the command again reuses the worktree and session.
+
 ## SSH
 
 Recommended local `~/.ssh/config` defaults for remote work:

@@ -10,6 +10,8 @@ herdr_config="$repo_dir/herdr/config.toml"
 tuicr_config="$repo_dir/tuicr/config.toml"
 setup_coder_dir="$HOME/.config/setup_coder"
 user_bin="$HOME/.local/bin"
+starship_version="1.28.0"
+tuicr_version="0.30.0"
 zmx_version="0.8.1"
 
 bash_begin="# >>> setup_coder bash_rc >>>"
@@ -202,13 +204,9 @@ install_tmux_plugins() {
 }
 
 install_starship() {
-  if [[ -x "$user_bin/starship" ]]; then
-    log "starship already installed"
-    return
-  fi
+  should_install_binary "starship" "$user_bin/starship" "$starship_version" || return 0
 
-  log "installing starship"
-  if ! (curl -fsSL https://starship.rs/install.sh | sh -s -- -b "$user_bin" -y) >/dev/null 2>&1; then
+  if ! (curl -fsSL https://starship.rs/install.sh | sh -s -- -b "$user_bin" -v "v$starship_version" -y) >/dev/null 2>&1; then
     warn "failed to install starship"
   fi
 }
@@ -254,15 +252,11 @@ install_zmx() {
 }
 
 install_tuicr() {
-  if [[ -x "$user_bin/tuicr" ]]; then
-    log "tuicr already installed"
-    return
-  fi
+  should_install_binary "tuicr" "$user_bin/tuicr" "$tuicr_version" || return 0
 
-  log "installing tuicr"
   if ! (
     curl -fsSL https://tuicr.dev/install.sh |
-      TUICR_INSTALL_DIR="$user_bin" TUICR_INSTALL_YES=1 sh
+      TUICR_VERSION="$tuicr_version" TUICR_INSTALL_DIR="$user_bin" TUICR_INSTALL_YES=1 sh
   ) >/dev/null 2>&1; then
     warn "failed to install tuicr"
   fi
@@ -349,5 +343,9 @@ copy_dir "$repo_dir/k9s" "$HOME/.config/k9s"
 
 install_tpm
 install_tmux_plugins
+
+if [[ -x "$user_bin/rex" ]]; then
+  "$HOME/.local/bin/rex" server start
+fi
 
 log "setup complete"

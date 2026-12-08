@@ -1,0 +1,75 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+die() {
+  printf 'agent-worktree: %s\n' "$*" >&2
+  exit 1
+}
+
+[[ $# == 1 ]] || die "usage: agent-worktree <ticket>_<feature> (example: core-1234_test)"
+branch=$1
+[[ $branch =~ ^[A-Za-z][A-Za-z0-9]*-[0-9]+_[A-Za-z0-9][A-Za-z0-9._-]*$ ]] &&
+  git check-ref-format --branch "$branch" >/dev/null || die "expected a branch like core-1234_test"
+
+for tool in rex codex jq flock; do
+  command -v "$tool" >/dev/null || die "$tool is required on the workspace"
+done
+
+common_dir=$(git rev-parse --path-format=absolute --git-common-dir)
+worktree="$(dirname "$common_dir")/$branch"
+
+# Rex session labels are shared across repositories on this workspace.
+lock_dir="${XDG_CACHE_HOME:-$HOME/.cache}/agent-worktree"
+mkdir -p "$lock_dir"
+exec 9>"$lock_dir/$branch.lock"
+flock -x 9
+
+sessions=$(rex ls --json)
+matching_ids=$(jq -r --arg label "$branch" '.sessions[] | select(.label == $label) | .session_id' <<<"$sessions")
+
+if [[ ! -e "$worktree" ]]; then
+  [[ -z "$matching_ids" ]] || die "Rex already has a session named $branch"
+  git wtn "$branch"
+fi
+
+[[ -d "$worktree" &&
+   $(git -C "$worktree" rev-parse --show-toplevel) == "$worktree" &&
+   $(git -C "$worktree" rev-parse --path-format=absolute --git-common-dir) == "$common_dir" &&
+   $(git -C "$worktree" symbolic-ref --quiet --short HEAD) == "$branch" ]] ||
+  die "$worktree is not the expected worktree for $branch"
+
+# Save the ID in this worktree's Git metadata so a retry can finish a partial setup.
+session_file="$(git -C "$worktree" rev-parse --absolute-git-dir)/rex-session-id"
+session_id=""
+if [[ -f "$session_file" ]]; then
+  session_id=$(cat "$session_file")
+fi
+if [[ -n "$matching_ids" && "$matching_ids" != "$session_id" ]]; then
+  die "another Rex session already uses the name $branch"
+fi
+if ! jq -e --arg id "$session_id" 'any(.sessions[]; .session_id == $id)' <<<"$sessions" >/dev/null; then
+  session_id=$(rex new "$branch" -c "$worktree" --json | jq -er '.session_id')
+  printf '%s\n' "$session_id" > "$session_file"
+fi
+
+session=$(rex session inspect "$session_id" --json)
+ensure_tab() {
+  local role=$1 id_file="$session_file.$1" window_id
+  shift
+  if [[ -s "$id_file" ]]; then
+    if jq -e --arg id "$(<"$id_file")" 'any(.windows[]; .window_id == $id)' <<<"$session" >/dev/null; then
+      return
+    fi
+    window_id=""
+  else
+    # Adopt tabs from older launchers, which recorded only the session ID.
+    window_id=$(jq -r --arg label "$role" 'first(.windows[] | select(.label == $label) | .window_id) // empty' <<<"$session")
+  fi
+  if [[ -z "$window_id" ]]; then
+    window_id=$(rex window new -s "$session_id" -c "$worktree" --json "$@" | jq -er '.window_id')
+  fi
+  printf '%s\n' "$window_id" > "$id_file"
+}
+ensure_tab Codex -- "$(command -v codex)"
+ensure_tab Shell --focus=false
+printf 'Rex session %s in %s\n' "$branch" "$worktree"
