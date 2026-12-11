@@ -344,8 +344,10 @@ copy_dir "$repo_dir/k9s" "$HOME/.config/k9s"
 install_tpm
 install_tmux_plugins
 
-if [[ -x "$user_bin/rex" ]]; then
-  "$HOME/.local/bin/rex" server start
+if [[ -x "$user_bin/rex" ]] && ! "$user_bin/rex" --autostart=false ls >/dev/null 2>&1; then
+  rex_log_dir="${XDG_STATE_HOME:-$HOME/.local/state}/rex"
+  mkdir -p "$rex_log_dir"
+  nohup "$user_bin/rex" server run </dev/null >>"$rex_log_dir/server.log" 2>&1 &
 fi
 
 log "setup complete"
